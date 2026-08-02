@@ -41,12 +41,30 @@ export async function POST(req) {
     );
   }
 
-  const config = await setConfig({ url });
-  return NextResponse.json({ ...config, backend: storageBackend() });
+  try {
+    const config = await setConfig({ url });
+    return NextResponse.json({ ...config, backend: storageBackend() });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error: storageBackend().startsWith("local-file")
+          ? "Couldn't save: no Blob store is connected, and this environment's filesystem isn't writable. Go to Project → Storage in Vercel, create a Blob store, connect it, and redeploy."
+          : "Couldn't save to storage. Check your Vercel function logs for details.",
+      },
+      { status: 500 }
+    );
+  }
 }
 
 export async function DELETE() {
   if (!isAuthed()) return unauthorized();
-  const config = await setConfig({ url: null });
-  return NextResponse.json({ ...config, backend: storageBackend() });
+  try {
+    const config = await setConfig({ url: null });
+    return NextResponse.json({ ...config, backend: storageBackend() });
+  } catch (err) {
+    return NextResponse.json(
+      { error: "Couldn't clear the broadcast. Check your Vercel function logs for details." },
+      { status: 500 }
+    );
+  }
 }

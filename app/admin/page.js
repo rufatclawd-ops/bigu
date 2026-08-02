@@ -14,18 +14,42 @@ export default function AdminPage() {
   const [notice, setNotice] = useState(null);
   const [saving, setSaving] = useState(false);
 
-  async function loadStatus() {
-    const res = await fetch("/api/admin/stream");
-    if (res.status === 401) {
-      setAuthed(false);
-      setChecking(false);
-      return;
+  // Response bodies are usually JSON, but a crashed serverless function or a
+  // platform-level error page comes back as HTML — parsing that as JSON
+  // throws, which used to leave buttons stuck on "Saving…" forever. This
+  // always resolves to *something* so callers can show a real message.
+  async function safeJson(res) {
+    try {
+      return await res.json();
+    } catch {
+      return {
+        error: `Server returned an unexpected response (status ${res.status}). Check your Vercel function logs.`,
+      };
     }
-    const data = await res.json();
-    setAuthed(true);
-    setCurrent(data);
-    setStreamUrl(data.url || "");
-    setChecking(false);
+  }
+
+  async function loadStatus() {
+    try {
+      const res = await fetch("/api/admin/stream");
+      if (res.status === 401) {
+        setAuthed(false);
+        return;
+      }
+      const data = await safeJson(res);
+      if (!res.ok) {
+        setAuthed(false);
+        setNotice({ type: "error", text: data.error || "Could not load status." });
+        return;
+      }
+      setAuthed(true);
+      setCurrent(data);
+      setStreamUrl(data.url || "");
+    } catch (err) {
+      setAuthed(false);
+      setNotice({ type: "error", text: "Could not reach the server. Check your connection and try again." });
+    } finally {
+      setChecking(false);
+    }
   }
 
   useEffect(() => {
@@ -36,55 +60,79 @@ export default function AdminPage() {
     e.preventDefault();
     setLoginError("");
     setLoggingIn(true);
-    const res = await fetch("/api/admin/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password }),
-    });
-    setLoggingIn(false);
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      setLoginError(data.error || "Login failed.");
-      return;
+    try {
+      const res = await fetch("/api/admin/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      const data = await safeJson(res);
+      if (!res.ok) {
+        setLoginError(data.error || "Login failed.");
+        return;
+      }
+      setPassword("");
+      await loadStatus();
+    } catch (err) {
+      setLoginError("Could not reach the server. Check your connection and try again.");
+    } finally {
+      setLoggingIn(false);
     }
-    setPassword("");
-    await loadStatus();
   }
 
   async function handleLogout() {
-    await fetch("/api/admin/logout", { method: "POST" });
-    setAuthed(false);
-    setCurrent(null);
+    try {
+      await fetch("/api/admin/logout", { method: "POST" });
+    } catch {
+      // ignore — we're logging out client-side regardless
+    } finally {
+      setAuthed(false);
+      setCurrent(null);
+    }
   }
 
   async function handleSave(e) {
     e.preventDefault();
     setNotice(null);
     setSaving(true);
-    const res = await fetch("/api/admin/stream", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: streamUrl.trim() }),
-    });
-    const data = await res.json();
-    setSaving(false);
-    if (!res.ok) {
-      setNotice({ type: "error", text: data.error || "Could not save." });
-      return;
+    try {
+      const res = await fetch("/api/admin/stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: streamUrl.trim() }),
+      });
+      const data = await safeJson(res);
+      if (!res.ok) {
+        setNotice({ type: "error", text: data.error || "Could not save." });
+        return;
+      }
+      setCurrent(data);
+      setNotice({ type: "ok", text: "Broadcast is live. The public page is now streaming this URL." });
+    } catch (err) {
+      setNotice({ type: "error", text: "Could not reach the server. Check your connection and try again." });
+    } finally {
+      setSaving(false);
     }
-    setCurrent(data);
-    setNotice({ type: "ok", text: "Broadcast is live. The public page is now streaming this URL." });
   }
 
   async function handleClear() {
     setNotice(null);
     setSaving(true);
-    const res = await fetch("/api/admin/stream", { method: "DELETE" });
-    const data = await res.json();
-    setSaving(false);
-    setCurrent(data);
-    setStreamUrl("");
-    setNotice({ type: "warn", text: "Broadcast stopped. The public page now shows No Signal." });
+    try {
+      const res = await fetch("/api/admin/stream", { method: "DELETE" });
+      const data = await safeJson(res);
+      if (!res.ok) {
+        setNotice({ type: "error", text: data.error || "Could not stop broadcast." });
+        return;
+      }
+      setCurrent(data);
+      setStreamUrl("");
+      setNotice({ type: "warn", text: "Broadcast stopped. The public page now shows No Signal." });
+    } catch (err) {
+      setNotice({ type: "error", text: "Could not reach the server. Check your connection and try again." });
+    } finally {
+      setSaving(false);
+    }
   }
 
   if (checking) {
