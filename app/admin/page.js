@@ -190,7 +190,7 @@ export default function AdminPage() {
             <p className="sub">
               CH·01 — status: {current?.url ? "On Air" : "Off Air"}
               {current?.backend ? ` · storage: ${current.backend}` : ""}
-              {current?.backend === "vercel-blob" ? ` (${current.tokenEnvVar})` : ""}
+              {current?.backend === "vercel-blob" ? ` (auth: ${current.authMode})` : ""}
             </p>
 
             {notice && <div className={`notice ${notice.type}`}>{notice.text}</div>}

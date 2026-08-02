@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { getConfig, setConfig, storageBackend, storageDiagnostics } from "@/lib/store";
+import { getConfig, setConfig, storageDiagnostics } from "@/lib/store";
 import { verifySessionToken, COOKIE_NAME } from "@/lib/auth";
 
 function isAuthed() {
@@ -45,17 +45,17 @@ export async function POST(req) {
     const config = await setConfig({ url });
     return NextResponse.json({ ...config, ...storageDiagnostics() });
   } catch (err) {
+    console.error("Failed to save stream config:", err);
     const diag = storageDiagnostics();
-    return NextResponse.json(
-      {
-        error: diag.backend.startsWith("local-file")
-          ? `Couldn't save: no Blob token was found (checked BLOB_READ_WRITE_TOKEN and any *_READ_WRITE_TOKEN var; found: ${
-              diag.candidateEnvVars.length ? diag.candidateEnvVars.join(", ") : "none"
-            }). In Vercel go to Project → Storage, confirm a Blob store is connected to THIS project, check its exact token variable name under Settings → Environment Variables, then redeploy.`
-          : `Blob token found (${diag.tokenEnvVar}) but the save still failed — likely an invalid/expired token or the store was deleted. Check your Vercel function logs for the underlying error.`,
-      },
-      { status: 500 }
-    );
+    let message;
+    if (diag.backend.startsWith("local-file")) {
+      message = `Couldn't save: no Blob store detected at all (no explicit token, no BLOB_STORE_ID). In Vercel go to Project → Storage and connect a Blob store to THIS project, then redeploy.`;
+    } else if (diag.authMode === "oidc") {
+      message = `A Blob store is connected (store: ${diag.storeId}) using Vercel's OIDC auth, but the save still failed: ${err?.message || "unknown error"}. This usually means the store's connected environments (Production/Preview/Development in Storage → your store → Projects tab) don't include the environment this deployment is running in — reconnect it with the right environment checked, then redeploy.`;
+    } else {
+      message = `An explicit Blob token is set but the save still failed: ${err?.message || "unknown error"}. The token may be invalid or the store may have been deleted/disconnected. Check Vercel → Storage.`;
+    }
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
 
@@ -65,8 +65,9 @@ export async function DELETE() {
     const config = await setConfig({ url: null });
     return NextResponse.json({ ...config, ...storageDiagnostics() });
   } catch (err) {
+    console.error("Failed to clear stream config:", err);
     return NextResponse.json(
-      { error: "Couldn't clear the broadcast. Check your Vercel function logs for details." },
+      { error: `Couldn't clear the broadcast: ${err?.message || "unknown error"}` },
       { status: 500 }
     );
   }
